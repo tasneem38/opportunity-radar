@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,8 +17,33 @@ from api.routes_signals import router as signals_router
 from api.routes_watchlist import router as watchlist_router
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if os.getenv("VERCEL"):
+        logger.info("Running on Vercel - Skipping background scheduler.")
+        yield
+        return
+
+    try:
+        from orchestrator import orchestrator
+
+        asyncio.create_task(orchestrator.start())
+        logger.info("Backend services started.")
+    except Exception as e:
+        logger.error(f"Startup error: {e}")
+
+    yield
+
+    try:
+        from orchestrator import orchestrator
+
+        orchestrator.stop()
+    except Exception:
+        pass
+
+
 def create_app() -> FastAPI:
-    app = FastAPI(title="Opportunity Radar API")
+    app = FastAPI(title="Opportunity Radar API", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -29,20 +55,6 @@ def create_app() -> FastAPI:
     app.include_router(backtest_router, prefix="/api/backtest")
     app.include_router(signals_router, prefix="/api/signals")
     app.include_router(watchlist_router, prefix="/api/watchlist")
-
-    @app.on_event("startup")
-    async def startup_event():
-        if os.getenv("VERCEL"):
-            logger.info("Running on Vercel - Skipping background scheduler.")
-            return
-
-        try:
-            from orchestrator import orchestrator
-
-            asyncio.create_task(orchestrator.start())
-            logger.info("Backend services started.")
-        except Exception as e:
-            logger.error(f"Startup error: {e}")
 
     @app.get("/health")
     def health():
@@ -72,6 +84,6 @@ def create_app() -> FastAPI:
 
 
 if __name__ == "__main__":
-    logger.add("logs/app.log")
+    logger.add(Path(__file__).resolve().parent / "logs" / "app.log")
     app = create_app()
     uvicorn.run(app, host="0.0.0.0", port=8000)

@@ -407,11 +407,14 @@ class OpportunityRadarOrchestrator:
         t_hash = hashlib.sha256(transcript.strip().encode("utf-8")).hexdigest()[:24]
 
         # Skip if this exact transcript was already analyzed recently
-        existing = db.client.table("raw_events").select("id, raw_data").eq("stock_id", stock_id).eq("event_type", "sentiment").order("created_at", desc=True).limit(1).execute() if db.client else None
-        if existing and existing.data:
-            last_hash = (existing.data[0].get("raw_data") or {}).get("transcript_hash")
-            if last_hash == t_hash:
-                return None
+        try:
+            existing = db.client.table("raw_events").select("id, raw_data").eq("stock_id", stock_id).eq("event_type", "sentiment").order("created_at", desc=True).limit(1).execute() if db.client else None
+            if existing and existing.data:
+                last_hash = (existing.data[0].get("raw_data") or {}).get("transcript_hash")
+                if last_hash == t_hash:
+                    return None
+        except Exception:
+            pass
 
         prev_transcript = db.get_previous_transcript(stock_id, current_hash=t_hash)
         cp_state = self.telemetry["concall_pipeline"]

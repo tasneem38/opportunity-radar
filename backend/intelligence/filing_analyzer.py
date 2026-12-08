@@ -23,7 +23,8 @@ ROUTINE_PATTERNS = re.compile(
     r"annual report|notice of (annual general meeting|agm|egm)|"
     r"intimation under regulation 39\(3\)|"
     r"schedule of analyst|analyst\s*/?\s*institutional investor meet|investor presentation|"
-    r"proceedings of (agm|egm)|voting results"
+    r"proceedings of (agm|egm)|voting results|"
+    r"declaration of (?:sif )?nav|daily nav|scheme nav"
     r")",
     re.IGNORECASE,
 )

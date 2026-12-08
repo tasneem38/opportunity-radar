@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Any, Optional
 import httpx
 from dotenv import load_dotenv
 from loguru import logger
 
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 load_dotenv()
 
 

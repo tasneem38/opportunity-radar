@@ -78,24 +78,25 @@ export default function WatchlistPage({ onNavigate }) {
                           {item.company || item.symbol}
                         </td>
                         <td style={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>
-                          ₹{item.price}
+                          {item.price ? `₹${item.price}` : '—'}
                         </td>
                         <td>
-                          <div style={{ 
-                            display: 'inline-flex', 
-                            alignItems: 'center', 
-                            gap: '0.25rem',
-                            color: (item.change && item.change.startsWith('+')) ? 'var(--success)' : 'var(--danger)',
-                            fontFamily: 'JetBrains Mono, monospace',
-                            fontWeight: 700,
-                            fontSize: '0.9rem'
-                          }}>
-                            {(item.change && item.change.startsWith('+')) ? 
-                              <TrendingUp size={16} /> : 
-                              <TrendingDown size={16} />
-                            }
-                            {item.change}
-                          </div>
+                          {item.change ? (
+                            <div style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.25rem',
+                              color: item.change.startsWith('+') ? 'var(--success)' : 'var(--danger)',
+                              fontFamily: 'JetBrains Mono, monospace',
+                              fontWeight: 700,
+                              fontSize: '0.9rem',
+                            }}>
+                              {item.change.startsWith('+') ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
+                              {item.change}
+                            </div>
+                          ) : (
+                            <span style={{ color: 'var(--text-muted)' }}>—</span>
+                          )}
                         </td>
                         <td>
                           <Badge 
