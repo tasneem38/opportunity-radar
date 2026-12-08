@@ -75,7 +75,7 @@ class BulkDealQuantAnalyzer:
             entry["value_inr"] += qty * price
 
         # Enrich top deals by rupee value to avoid unnecessary yfinance calls on tiny trades
-        ranked = sorted(grouped.values(), key=lambda x: x["value_inr"], reverse=True)[:40]
+        ranked = sorted(grouped.values(), key=lambda x: x["value_inr"], reverse=True)[:15]
         yf_cache: dict[str, dict[str, Any]] = {}
         pct_cache: dict[str, float] = {}
         signals: list[dict[str, Any]] = []

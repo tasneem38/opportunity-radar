@@ -110,7 +110,7 @@ class OpportunityRadarOrchestrator:
         if not recent_outputs:
             return None
 
-        yf_data = yf_snapshot or YFinanceClient.get_stock_data(symbol, period="3mo") or {}
+        yf_data = yf_snapshot or (await asyncio.to_thread(YFinanceClient.get_stock_data, symbol, "3mo")) or {}
         scored = ConvictionScorer.score_stock(
             symbol=symbol,
             company_name=company_name or yf_data.get("name") or symbol,
@@ -194,7 +194,7 @@ class OpportunityRadarOrchestrator:
             return
 
         self.telemetry["quant_pipeline"]["results_analyzed"] += 1
-        res_sig = ResultsQuantAnalyzer.analyze(symbol, quarterly)
+        res_sig = await asyncio.to_thread(ResultsQuantAnalyzer.analyze, symbol, quarterly)
         if not res_sig:
             return
 
@@ -249,10 +249,10 @@ class OpportunityRadarOrchestrator:
                 if not symbol:
                     continue
 
-                yf_data = YFinanceClient.get_stock_data(symbol, period="3mo") or {}
+                yf_data = (await asyncio.to_thread(YFinanceClient.get_stock_data, symbol, "3mo")) or {}
                 company_name = str(s.get("company_name") or "").strip()
                 if not company_name or company_name == symbol or company_name.isdigit():
-                    company_name = yf_data.get("name") or YFinanceClient.resolve_company_name(symbol)
+                    company_name = yf_data.get("name") or await asyncio.to_thread(YFinanceClient.resolve_company_name, symbol)
 
                 stock = db.upsert_stock(
                     symbol=symbol,
@@ -324,7 +324,7 @@ class OpportunityRadarOrchestrator:
             if bulk_df is not None and not bulk_df.empty:
                 qp_state["bulk_deals_scanned"] += len(bulk_df)
                 prior_deals = db.get_recent_bulk_deals_by_symbol(days=10)
-                deal_signals = BulkDealQuantAnalyzer.analyze(bulk_df, prior_deals_by_symbol=prior_deals)
+                deal_signals = await asyncio.to_thread(BulkDealQuantAnalyzer.analyze, bulk_df, prior_deals)
                 qp_state["bulk_deal_signals"] += len(deal_signals)
 
                 for d in deal_signals:

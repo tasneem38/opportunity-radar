@@ -1,0 +1,16 @@
+{
+  "include": [
+    "backend",
+    "vercel_api"
+  ],
+  "exclude": [
+    "BseIndiaApi-main",
+    "**/node_modules",
+    "**/.venv"
+  ],
+  "extraPaths": [
+    "backend"
+  ],
+  "venvPath": ".",
+  "venv": ".venv"
+}
