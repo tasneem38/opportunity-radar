@@ -3,7 +3,7 @@ from typing import Any, Dict, List, cast
 from fastapi import APIRouter, HTTPException
 
 from data.yfinance_client import YFinanceClient
-from db.supabase_client import db
+from db.postgres_client import db
 from orchestrator import orchestrator
 
 router = APIRouter()
@@ -83,8 +83,14 @@ async def analyze_symbol(symbol: str):
 
 
 @router.get("/price/{symbol}")
-def get_price_history(symbol: str):
-    data = YFinanceClient.get_stock_data(symbol, period="1mo")
+def get_price_history(symbol: str, company: str = ""):
+    resolved_company = company
+    if not resolved_company and symbol.strip().isdigit():
+        stock = db.get_stock(symbol)
+        if stock:
+            resolved_company = stock.get("company_name") or ""
+
+    data = YFinanceClient.get_stock_data(symbol, period="1mo", company_name=resolved_company)
     if not data or "history" not in data or data["history"].empty:
         return []
 
@@ -113,22 +119,13 @@ def get_watchlist():
         change_pct = YFinanceClient.get_price_change_pct(symbol)
 
         sentiment = "No Signal"
-        if db.client:
-            latest_signal = (
-                db.client.table("signals")
-                .select("contributing_agents, historical_context, conviction_score")
-                .eq("stock_id", item.get("stock_id"))
-                .order("created_at", desc=True)
-                .limit(1)
-                .execute()
-            )
-            if latest_signal.data:
-                sig_row = latest_signal.data[0]
-                meta = sig_row.get("contributing_agents") or {}
-                if isinstance(meta, dict) and meta.get("sentiment"):
-                    sentiment = meta["sentiment"]
-                elif sig_row.get("historical_context") in {"Bullish", "Bearish", "Neutral", "Watch"}:
-                    sentiment = sig_row["historical_context"]
+        sig_row = db.get_latest_signal_for_stock(item.get("stock_id"))
+        if sig_row:
+            meta = sig_row.get("contributing_agents") or {}
+            if isinstance(meta, dict) and meta.get("sentiment"):
+                sentiment = meta["sentiment"]
+            elif sig_row.get("historical_context") in {"Bullish", "Bearish", "Neutral", "Watch"}:
+                sentiment = sig_row["historical_context"]
 
         enriched.append({
             "symbol": symbol,
@@ -193,18 +190,7 @@ def get_market_stats():
 def _calculate_success_rate() -> Dict[str, Any]:
     """Compute % of high-conviction signals (>= 7) that moved positively since creation (>= 3 days old)."""
     try:
-        if not db.client:
-            return {"rate": "N/A", "evaluated": 0, "hits": 0}
-
-        since = (datetime.utcnow() - timedelta(days=30)).isoformat()
-        result = (
-            db.client.table("signals")
-            .select("*, stocks(symbol)")
-            .gte("conviction_score", 7)
-            .gte("created_at", since)
-            .execute()
-        )
-        signals = cast(List[Dict], result.data or [])
+        signals = cast(List[Dict], db.get_high_conviction_signals_since(days=30, min_score=7.0))
         if not signals:
             return {"rate": "N/A", "evaluated": 0, "hits": 0}
 

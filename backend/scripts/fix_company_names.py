@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 sys.path.append(os.path.join(os.getcwd(), 'backend'))
 load_dotenv('backend/.env')
 
-from db.supabase_client import db
+from db.postgres_client import db
 from loguru import logger
 import httpx
 
@@ -49,8 +49,7 @@ def fix_names():
     
     logger.info("Starting company name fix via Alpha Vantage...")
     
-    res = db.client.table("stocks").select("*").execute()
-    stocks = res.data or []
+    stocks = db.get_all_stocks()
     
     logger.info(f"Checking {len(stocks)} stocks...")
     updated_count = 0
@@ -82,7 +81,7 @@ def fix_names():
         
         if name and name != symbol and not name.replace(' ', '').isdigit():
             logger.info(f"  ✅ {symbol} -> {name}")
-            db.client.table("stocks").update({"company_name": name}).eq("id", stock["id"]).execute()
+            db.upsert_stock(symbol=symbol, company_name=name)
             updated_count += 1
         else:
             logger.warning(f"  ❌ Could not resolve: {symbol}")

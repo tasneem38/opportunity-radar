@@ -67,7 +67,7 @@ async def analyze_concall_transcript(
     parsed = await llm_client.complete_json(
         system_prompt=SENTIMENT_SYSTEM_PROMPT,
         user_prompt=user_prompt,
-        prefer="sarvam",
+        prefer="groq",
         temperature=0.1,
         max_tokens=1024,
     )

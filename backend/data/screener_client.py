@@ -21,8 +21,10 @@ class ScreenerClient:
             headers = [th.text.strip() for th in rows[0].find_all("th")] if rows else []
             data = {}
             for row in rows[1:]:
-                cells = [td.text.strip() for td in row.find_all("td")]
-                row_name = cells[0] if cells else ""
+                cells = [td.get_text(" ", strip=True) for td in row.find_all("td")]
+                if not cells:
+                    continue
+                row_name = cells[0].replace("\xa0", " ").rstrip("+").strip()
                 if row_name in ["Sales", "Net Profit", "OPM %"]:
                     data[row_name] = dict(zip(headers[1:], cells[1:]))
             await asyncio.sleep(self.DELAY)

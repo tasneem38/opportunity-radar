@@ -14,7 +14,7 @@ from data.bse_client import BSEClient
 from data.nse_client import NSEClient
 from data.screener_client import ScreenerClient
 from data.yfinance_client import YFinanceClient
-from db.supabase_client import Config, db
+from db.postgres_client import Config, db
 from intelligence.filing_analyzer import analyze_filings, compute_filing_uid
 from intelligence.llm_client import llm_client
 from intelligence.quant_analyzers import (
@@ -133,6 +133,8 @@ class OpportunityRadarOrchestrator:
 
         metadata = dict(extra_metadata or {})
         metadata.update({
+            "stock_symbol": symbol,
+            "company_name": scored["company_name"],
             "category": scored["category"],
             "sentiment": scored["sentiment"],
             "sector": scored.get("sector") or metadata.get("sector", ""),
@@ -140,6 +142,23 @@ class OpportunityRadarOrchestrator:
             "agents": scored["contributing_agents"],
             "risk_flags": scored["risk_flags"],
         })
+
+        # If refreshing on-demand (allow_duplicate_hours == 0) and a signal already exists today, update it in-place
+        if allow_duplicate_hours == 0 and db.is_duplicate_signal(stock_id, hours=24):
+            latest = db.get_latest_signal_for_stock(stock_id)
+            if latest and latest.get("id"):
+                return db.update_signal(
+                    latest["id"],
+                    {
+                        "conviction_score": scored["conviction_score"],
+                        "signal_summary": scored["signal_summary"],
+                        "action_suggestion": scored["action_suggestion"],
+                        "historical_context": scored["historical_context"],
+                        "contributing_agents": scored["contributing_agents"],
+                        "risk_flags": scored["risk_flags"],
+                        "metadata": metadata,
+                    },
+                )
 
         stored = db.insert_signal({
             "stock_id": stock_id,
@@ -181,9 +200,9 @@ class OpportunityRadarOrchestrator:
 
         return stored
 
-    async def _enrich_with_results_if_needed(self, stock_id: str, symbol: str) -> None:
+    async def _enrich_with_results_if_needed(self, stock_id: str, symbol: str, company_name: str = "") -> None:
         """Run 0-token Screener quarterly analysis if not already recorded in the past 7 days."""
-        if not symbol or symbol.isdigit():
+        if not symbol:
             return
         recent = db.get_recent_agent_outputs(stock_id, days=7)
         if any("result" in str(r.get("agent_name", "")).lower() for r in recent):
@@ -194,7 +213,7 @@ class OpportunityRadarOrchestrator:
             return
 
         self.telemetry["quant_pipeline"]["results_analyzed"] += 1
-        res_sig = await asyncio.to_thread(ResultsQuantAnalyzer.analyze, symbol, quarterly)
+        res_sig = await asyncio.to_thread(ResultsQuantAnalyzer.analyze, symbol, quarterly, company_name)
         if not res_sig:
             return
 
@@ -249,8 +268,8 @@ class OpportunityRadarOrchestrator:
                 if not symbol:
                     continue
 
-                yf_data = (await asyncio.to_thread(YFinanceClient.get_stock_data, symbol, "3mo")) or {}
                 company_name = str(s.get("company_name") or "").strip()
+                yf_data = (await asyncio.to_thread(YFinanceClient.get_stock_data, symbol, "3mo", company_name)) or {}
                 if not company_name or company_name == symbol or company_name.isdigit():
                     company_name = yf_data.get("name") or await asyncio.to_thread(YFinanceClient.resolve_company_name, symbol)
 
@@ -279,8 +298,8 @@ class OpportunityRadarOrchestrator:
                     raw_event_id=raw_evt.get("id"),
                 )
 
-                # 0-token enrichment with Screener quarterly numbers if NSE ticker available
-                await self._enrich_with_results_if_needed(stock_id, symbol)
+                # 0-token enrichment with Screener quarterly numbers
+                await self._enrich_with_results_if_needed(stock_id, symbol, company_name=company_name)
 
                 stored = await self._finalize_and_store_signal(
                     stock_id=stock_id,
@@ -396,7 +415,7 @@ class OpportunityRadarOrchestrator:
 
     async def _analyze_concall_if_new(self, stock_id: str, symbol: str) -> Optional[dict[str, Any]]:
         """Run Concall Tone LLM only when a new transcript is available."""
-        if symbol.isdigit():
+        if not symbol:
             return None
 
         transcript = await self.screener.get_concall_transcript(symbol)
@@ -407,14 +426,8 @@ class OpportunityRadarOrchestrator:
         t_hash = hashlib.sha256(transcript.strip().encode("utf-8")).hexdigest()[:24]
 
         # Skip if this exact transcript was already analyzed recently
-        try:
-            existing = db.client.table("raw_events").select("id, raw_data").eq("stock_id", stock_id).eq("event_type", "sentiment").order("created_at", desc=True).limit(1).execute() if db.client else None
-            if existing and existing.data:
-                last_hash = (existing.data[0].get("raw_data") or {}).get("transcript_hash")
-                if last_hash == t_hash:
-                    return None
-        except Exception:
-            pass
+        if db.get_latest_transcript_hash(stock_id) == t_hash:
+            return None
 
         prev_transcript = db.get_previous_transcript(stock_id, current_hash=t_hash)
         cp_state = self.telemetry["concall_pipeline"]
@@ -452,8 +465,10 @@ class OpportunityRadarOrchestrator:
         if not clean_symbol:
             return {"status": "error", "message": "Invalid stock symbol"}
 
-        yf_data = YFinanceClient.get_stock_data(clean_symbol, period="3mo") or {}
-        company_name = yf_data.get("name") or YFinanceClient.resolve_company_name(clean_symbol)
+        existing_stock = db.get_stock(clean_symbol)
+        existing_name = (existing_stock or {}).get("company_name") or ""
+        yf_data = (await asyncio.to_thread(YFinanceClient.get_stock_data, clean_symbol, "3mo", existing_name)) or {}
+        company_name = yf_data.get("name") or existing_name or YFinanceClient.resolve_company_name(clean_symbol)
         stock = db.upsert_stock(
             symbol=clean_symbol,
             company_name=company_name,
@@ -464,7 +479,7 @@ class OpportunityRadarOrchestrator:
         if not stock_id:
             return {"status": "error", "message": "Unable to resolve stock in database"}
 
-        await self._enrich_with_results_if_needed(stock_id, clean_symbol)
+        await self._enrich_with_results_if_needed(stock_id, clean_symbol, company_name=company_name)
         await self._analyze_concall_if_new(stock_id, clean_symbol)
 
         recent_outputs = db.get_recent_agent_outputs(stock_id, days=14)

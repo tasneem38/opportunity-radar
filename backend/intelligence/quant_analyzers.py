@@ -47,7 +47,8 @@ class BulkDealQuantAnalyzer:
             return []
 
         prior_deals_by_symbol = prior_deals_by_symbol or {}
-        grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
+        # Aggregate per (symbol, client) so same-day HFT/intraday round-trip churn nets out
+        by_client: dict[tuple[str, str], dict[str, Any]] = {}
 
         for _, row in df.iterrows():
             symbol = str(_pick_col(row, ["symbol", "scrip", "security_code"]) or "").strip().upper()
@@ -60,22 +61,46 @@ class BulkDealQuantAnalyzer:
             if not symbol or not client or not side or qty <= 0 or price <= 0:
                 continue
 
-            key = (symbol, client.upper(), side)
-            entry = grouped.setdefault(
+            key = (symbol, client.upper())
+            entry = by_client.setdefault(
                 key,
                 {
                     "symbol": symbol,
                     "client_name": client,
-                    "side": side,
-                    "quantity": 0.0,
-                    "value_inr": 0.0,
+                    "buy_qty": 0.0,
+                    "buy_val": 0.0,
+                    "sell_qty": 0.0,
+                    "sell_val": 0.0,
                 },
             )
-            entry["quantity"] += qty
-            entry["value_inr"] += qty * price
+            if side == "BUY":
+                entry["buy_qty"] += qty
+                entry["buy_val"] += qty * price
+            else:
+                entry["sell_qty"] += qty
+                entry["sell_val"] += qty * price
 
-        # Enrich top deals by rupee value to avoid unnecessary yfinance calls on tiny trades
-        ranked = sorted(grouped.values(), key=lambda x: x["value_inr"], reverse=True)[:15]
+        netted: list[dict[str, Any]] = []
+        for entry in by_client.values():
+            gross_qty = entry["buy_qty"] + entry["sell_qty"]
+            net_qty = entry["buy_qty"] - entry["sell_qty"]
+            net_val = entry["buy_val"] - entry["sell_val"]
+            if gross_qty <= 0:
+                continue
+            # Filter out intraday prop/HFT round-trips where <20% of volume is held net
+            if abs(net_qty) / gross_qty < 0.20:
+                continue
+
+            netted.append({
+                "symbol": entry["symbol"],
+                "client_name": entry["client_name"],
+                "side": "BUY" if net_qty > 0 else "SELL",
+                "quantity": abs(net_qty),
+                "value_inr": abs(net_val),
+            })
+
+        # Enrich top net deals by rupee value to avoid unnecessary yfinance calls on tiny trades
+        ranked = sorted(netted, key=lambda x: x["value_inr"], reverse=True)[:15]
         yf_cache: dict[str, dict[str, Any]] = {}
         pct_cache: dict[str, float] = {}
         signals: list[dict[str, Any]] = []
@@ -161,7 +186,19 @@ class ResultsQuantAnalyzer:
     """Computes quarterly earnings YoY/QoQ growth, OPM shifts, and price underreaction in Python."""
 
     @staticmethod
-    def analyze(symbol: str, quarterly_data: dict[str, dict[str, str]]) -> Optional[dict[str, Any]]:
+    def _find_yoy_period(periods: list[str], latest_period: str) -> Optional[str]:
+        """Find the same-month prior-year period (works for both quarterly and half-yearly filings)."""
+        parts = latest_period.split()
+        if len(parts) == 2:
+            month_str, year_str = parts
+            if year_str.isdigit():
+                target = f"{month_str} {int(year_str) - 1}"
+                if target in periods:
+                    return target
+        return periods[-5] if len(periods) >= 5 else None
+
+    @staticmethod
+    def analyze(symbol: str, quarterly_data: dict[str, dict[str, str]], company_name: str = "") -> Optional[dict[str, Any]]:
         if not quarterly_data:
             return None
 
@@ -169,13 +206,13 @@ class ResultsQuantAnalyzer:
         pat_row = quarterly_data.get("Net Profit") or {}
         opm_row = quarterly_data.get("OPM %") or {}
 
-        quarters = list(pat_row.keys() or sales_row.keys())
+        quarters = list(pat_row.keys() or sales_row.keys() or opm_row.keys())
         if len(quarters) < 2:
             return None
 
         latest_q = quarters[-1]
         prev_q = quarters[-2]
-        yoy_q = quarters[-5] if len(quarters) >= 5 else None
+        yoy_q = ResultsQuantAnalyzer._find_yoy_period(quarters, latest_q)
 
         pat_latest = _to_float(pat_row.get(latest_q))
         pat_prev = _to_float(pat_row.get(prev_q))
@@ -192,7 +229,7 @@ class ResultsQuantAnalyzer:
         sales_yoy_pct = ((sales_latest - sales_yoy) / abs(sales_yoy) * 100) if (sales_latest is not None and sales_yoy not in (None, 0)) else None
         opm_delta_pct = (opm_latest - opm_yoy) if (opm_latest is not None and opm_yoy is not None) else None
 
-        price_chg_3d = YFinanceClient.get_price_change_pct(symbol, days=3)
+        price_chg_3d = YFinanceClient.get_price_change_pct(symbol, days=3, company_name=company_name)
 
         drivers: list[str] = []
         score = 0.0

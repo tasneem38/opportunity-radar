@@ -48,6 +48,24 @@ export default function TopSignals({ onNavigate }) {
         </div>
       )}
 
+      <div style={{
+        fontSize: '0.75rem',
+        color: 'var(--text-muted)',
+        background: 'var(--bg-main)',
+        border: '1px solid var(--border)',
+        borderRadius: '8px',
+        padding: '0.55rem 0.85rem',
+        marginBottom: '1rem',
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '0.75rem',
+      }}>
+        <span><strong style={{ color: 'var(--success)' }}>Bullish</strong> = Positive catalyst</span>
+        <span><strong style={{ color: 'var(--danger)' }}>Bearish</strong> = Risk / caution</span>
+        <span><strong style={{ color: 'var(--warning)' }}>Neutral</strong> = Watch / mixed</span>
+        <span><strong>Score 0–10</strong> = Evidence strength (not guaranteed return)</span>
+      </div>
+
       <div className="signal-list">
         {displaySignals.map((sig, idx) => {
           const cardProps = {
@@ -55,6 +73,7 @@ export default function TopSignals({ onNavigate }) {
             company: sig.company_name || (sig.stocks && sig.stocks.company_name) || '',
             score: Number(sig.conviction_score ?? 0),
             category: sig.category || 'Corporate Event',
+            sentiment: sig.sentiment || 'Neutral',
             signal: sig.signal_summary || sig.action_suggestion || '',
             time: sig.created_at ? new Date(sig.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now',
           };

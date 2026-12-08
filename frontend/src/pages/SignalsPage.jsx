@@ -105,13 +105,31 @@ export default function SignalsPage({ onNavigate, searchQuery }) {
               </div>
             )}
 
-            <div 
-              className="signals-grid fade-up" 
+            <div style={{
+              fontSize: '0.78rem',
+              color: 'var(--text-muted)',
+              background: 'white',
+              border: '1px solid var(--border)',
+              borderRadius: '10px',
+              padding: '0.65rem 1rem',
+              marginBottom: '1.5rem',
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '1rem',
+            }}>
+              <span><strong style={{ color: 'var(--success)' }}>Bullish</strong> = Positive catalyst (order win, earnings beat, net buying)</span>
+              <span><strong style={{ color: 'var(--danger)' }}>Bearish</strong> = Risk / caution (regulatory warning, weak earnings, selling)</span>
+              <span><strong style={{ color: 'var(--warning)' }}>Neutral</strong> = Informational / mixed</span>
+              <span><strong>Score 0–10</strong> = Evidence strength (read with sentiment)</span>
+            </div>
+
+            <div
+              className="signals-grid fade-up"
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))',
                 gap: '1.5rem',
-                animationDelay: '0.2s'
+                animationDelay: '0.2s',
               }}
             >
               {filteredSignals.map((sig, idx) => {
@@ -120,6 +138,7 @@ export default function SignalsPage({ onNavigate, searchQuery }) {
                   company: sig.company_name || (sig.stocks && sig.stocks.company_name) || '',
                   score: Number(sig.conviction_score ?? 0),
                   category: sig.category || 'Corporate Event',
+                  sentiment: sig.sentiment || 'Neutral',
                   signal: sig.signal_summary || sig.action_suggestion || '',
                   time: sig.created_at ? new Date(sig.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now',
                 };

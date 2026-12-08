@@ -72,6 +72,14 @@ def is_routine_filing(raw: dict[str, Any]) -> bool:
     if not text:
         return True
 
+    # Routine board meeting date notices (e.g., "board meeting to consider financial results")
+    if re.search(r"board meeting\b", text, re.IGNORECASE) and not re.search(
+        r"outcome of board meeting|buyback|bonus|split|dividend|fund\s*rais|qip|preferential|acqui|merger",
+        text,
+        re.IGNORECASE,
+    ):
+        return True
+
     if MATERIAL_OVERRIDE_PATTERNS.search(text):
         return False
 

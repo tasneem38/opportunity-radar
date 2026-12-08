@@ -1,12 +1,13 @@
 import React from 'react';
 import { Target, TrendingUp, TrendingDown, Lightbulb, AlertTriangle } from 'lucide-react';
+import { getSentimentInfo } from '../../utils/sentimentGuide';
 
 export default function ActionSuggestion({ signal = {} }) {
   const metadata = signal.metadata || {};
   const sentiment = signal.sentiment || metadata.sentiment || 'Neutral';
+  const sentInfo = getSentimentInfo(sentiment);
   const score = Number(signal.conviction_score || 0);
-  const isBull = sentiment.toLowerCase().includes('bull');
-  const isBear = sentiment.toLowerCase().includes('bear');
+  const isBear = sentInfo.key === 'bearish';
   const category = signal.category || metadata.category || 'Corporate Event';
   const sector = signal.sector || metadata.sector || signal.stocks?.sector || '—';
   const riskFlags = signal.risk_flags || metadata.risk_flags || [];
@@ -29,23 +30,26 @@ export default function ActionSuggestion({ signal = {} }) {
         marginBottom: '1.5rem',
         padding: '1.25rem',
         borderRadius: '12px',
-        background: isBull ? 'rgba(16,185,129,0.08)' : isBear ? 'rgba(239,68,68,0.08)' : 'rgba(245,158,11,0.08)',
-        border: `2px solid ${isBull ? 'rgba(16,185,129,0.2)' : isBear ? 'rgba(239,68,68,0.2)' : 'rgba(245,158,11,0.2)'}`,
+        background: sentInfo.bg,
+        border: `2px solid ${sentInfo.border}`,
       }}>
         <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', fontWeight: 700, marginBottom: '0.5rem' }}>
-          Bias ({score.toFixed(1)}/10)
+          Signal Bias ({score.toFixed(1)}/10 strength)
         </div>
         <div style={{
-          fontSize: '1.5rem',
+          fontSize: '1.35rem',
           fontWeight: 800,
-          color: isBull ? 'var(--success)' : isBear ? 'var(--danger)' : 'var(--warning)',
+          color: sentInfo.color,
           display: 'flex',
           alignItems: 'center',
           gap: '0.5rem',
         }}>
           {isBear ? <TrendingDown size={24} /> : <TrendingUp size={24} />}
-          {sentiment}
+          {sentInfo.friendly}
         </div>
+        <p style={{ marginTop: '0.55rem', fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+          {sentInfo.note}
+        </p>
       </div>
 
       <div className="action-item">

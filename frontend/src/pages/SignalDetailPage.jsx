@@ -4,6 +4,7 @@ import PriceChart from '../components/charts/PriceChart';
 import SignalBreakdown from '../components/signal/SignalBreakdown';
 import HistoricalContext from '../components/signal/HistoricalContext';
 import ActionSuggestion from '../components/signal/ActionSuggestion';
+import { getSentimentInfo, getConvictionNote } from '../utils/sentimentGuide';
 
 import { useWatchlist } from '../hooks/useWatchlist';
 
@@ -21,14 +22,19 @@ export default function SignalDetailPage({ signal: passedSignal, onBack }) {
 
   const symbol = signal.stock_symbol || signal.stocks?.symbol || signal.symbol || '';
   const company = signal.company_name || signal.stocks?.company_name || symbol;
+  const isNumericScrip = /^\d+$/.test(String(symbol).trim());
+  const displayTitle = isNumericScrip && company && company !== symbol ? company : symbol;
+  const displaySubtitle = isNumericScrip && company && company !== symbol ? `BSE Scrip: ${symbol}` : company;
   const score = Number(signal.conviction_score ?? signal.score ?? 0);
   const sentiment = signal.sentiment || 'Neutral';
+  const sentInfo = getSentimentInfo(sentiment);
   const category = signal.category || signal.metadata?.category || 'Corporate Event';
-  const isPositive = sentiment.toLowerCase().includes('bull') || (!sentiment.toLowerCase().includes('bear') && score >= 7);
+  const isPositive = sentInfo.key === 'bullish';
 
   useEffect(() => {
     if (!symbol || livePrice) return;
-    fetch(`/api/signals/price/${encodeURIComponent(symbol)}`)
+    const qs = company ? `?company=${encodeURIComponent(company)}` : '';
+    fetch(`/api/signals/price/${encodeURIComponent(symbol)}${qs}`)
       .then((res) => (res.ok ? res.json() : []))
       .then((rows) => {
         if (Array.isArray(rows) && rows.length > 0) {
@@ -111,7 +117,7 @@ export default function SignalDetailPage({ signal: passedSignal, onBack }) {
             Back
           </button>
           <h2 style={{ fontFamily: 'Syne, sans-serif', fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)' }}>
-            {symbol || 'Signal'} Analysis
+            {displayTitle || 'Signal'} Analysis
           </h2>
         </div>
 
@@ -194,28 +200,31 @@ export default function SignalDetailPage({ signal: passedSignal, onBack }) {
             <div className="card fade-up" style={{ marginBottom: '1.5rem', padding: '2rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.5rem' }}>
                 <div>
-                  <h1 style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: '2.5rem', fontWeight: 800, color: 'var(--primary)', marginBottom: '0.5rem' }}>
-                    {symbol}
+                  <h1 style={{ fontFamily: isNumericScrip ? 'inherit' : 'JetBrains Mono, monospace', fontSize: isNumericScrip ? '1.9rem' : '2.5rem', fontWeight: 800, color: 'var(--primary)', marginBottom: '0.5rem' }}>
+                    {displayTitle}
                   </h1>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem' }}>{company}</p>
+                  <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem' }}>{displaySubtitle}</p>
                   <span className="category-badge" style={{ marginTop: '0.75rem' }}>{category}</span>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: '2rem', fontWeight: 700, color: 'var(--primary)', marginBottom: '0.5rem' }}>
                     {livePrice ? `₹${Number(livePrice).toLocaleString('en-IN')}` : '—'}
                   </div>
-                  <div style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                    padding: '0.5rem 1rem',
-                    borderRadius: '20px',
-                    background: isPositive ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)',
-                    color: isPositive ? 'var(--success)' : 'var(--danger)',
-                    fontWeight: 700,
-                  }}>
-                    {isPositive ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
-                    {sentiment}
+                  <div
+                    title={sentInfo.note}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      padding: '0.5rem 1rem',
+                      borderRadius: '20px',
+                      background: sentInfo.bg,
+                      color: sentInfo.color,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {sentInfo.key === 'bearish' ? <TrendingDown size={18} /> : <TrendingUp size={18} />}
+                    {sentInfo.friendly}
                   </div>
                 </div>
               </div>
@@ -226,7 +235,7 @@ export default function SignalDetailPage({ signal: passedSignal, onBack }) {
                 </p>
               )}
 
-              <PriceChart symbol={symbol} />
+              <PriceChart symbol={symbol} company={company} />
             </div>
 
             <SignalBreakdown signal={signal} />
@@ -250,8 +259,8 @@ export default function SignalDetailPage({ signal: passedSignal, onBack }) {
               <div style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: '5rem', fontWeight: 900, margin: '0.5rem 0', lineHeight: 1 }}>
                 {score.toFixed(1)}
               </div>
-              <div style={{ background: 'rgba(255,255,255,0.2)', padding: '0.75rem 1rem', borderRadius: '10px', fontWeight: 700, fontSize: '0.95rem', marginTop: '1.5rem' }}>
-                {score >= 8 ? 'High Conviction Setup' : score >= 6 ? 'Monitor Setup' : 'Low Conviction'}
+              <div style={{ background: 'rgba(255,255,255,0.2)', padding: '0.75rem 1rem', borderRadius: '10px', fontWeight: 700, fontSize: '0.9rem', marginTop: '1.5rem', lineHeight: 1.45 }}>
+                {getConvictionNote(score, sentiment)}
               </div>
             </div>
 

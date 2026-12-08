@@ -1,7 +1,8 @@
-"""Direct, low-overhead LLM client replacing CrewAI multi-agent wrappers."""
+"""Direct, low-overhead LLM client using Gemini and Groq APIs."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -15,10 +16,13 @@ load_dotenv()
 
 
 class DirectLLMClient:
-    """Lightweight async client for Gemini and Sarvam OpenAI-compatible APIs."""
+    """Lightweight async client for Gemini and Groq OpenAI-compatible APIs."""
 
     GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-    SARVAM_URL = "https://api.sarvam.ai/v1/chat/completions"
+    GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+    GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
+    GROQ_FAST_MODELS = ("openai/gpt-oss-20b", "llama-3.1-8b-instant")
+    GROQ_DEEP_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile")
 
     def __init__(self):
         self.stats = {
@@ -60,6 +64,9 @@ class DirectLLMClient:
         max_tokens: int = 2048,
         json_mode: bool = True,
     ) -> Optional[dict]:
+        # gpt-oss reasoning models count reasoning tokens inside max_tokens
+        effective_max_tokens = max(max_tokens, 3072) if "gpt-oss" in model else max_tokens
+
         payload: dict[str, Any] = {
             "model": model,
             "messages": [
@@ -67,9 +74,9 @@ class DirectLLMClient:
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": temperature,
-            "max_tokens": max_tokens,
+            "max_tokens": effective_max_tokens,
         }
-        if json_mode and "generativelanguage.googleapis.com" in url:
+        if json_mode:
             payload["response_format"] = {"type": "json_object"}
 
         headers = {
@@ -78,9 +85,15 @@ class DirectLLMClient:
         }
 
         async with httpx.AsyncClient(timeout=45) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            resp.raise_for_status()
-            return resp.json()
+            for attempt in range(2):
+                resp = await client.post(url, headers=headers, json=payload)
+                if resp.status_code in (429, 503) and attempt == 0:
+                    await asyncio.sleep(1.5)
+                    continue
+                if resp.is_error:
+                    raise RuntimeError(f"{resp.status_code} {resp.reason_phrase}: {resp.text[:250]}")
+                return resp.json()
+        return None
 
     async def complete_json(
         self,
@@ -90,24 +103,29 @@ class DirectLLMClient:
         temperature: float = 0.1,
         max_tokens: int = 2048,
     ) -> Optional[Any]:
-        """Execute a single structured JSON completion with automatic provider fallback."""
+        """Execute a single structured JSON completion with retries and Gemini/Groq fallback."""
+        load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
         gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
-        sarvam_key = os.getenv("SARVAM_API_KEY", "").strip()
+        groq_key = os.getenv("GROQ_API_KEY", "").strip()
 
-        providers = []
-        if prefer == "sarvam":
-            if sarvam_key:
-                providers.append(("sarvam-m", self.SARVAM_URL, sarvam_key))
+        providers: list[tuple[str, str, str]] = []
+        if prefer == "groq":
+            if groq_key:
+                for m in self.GROQ_DEEP_MODELS:
+                    providers.append((m, self.GROQ_URL, groq_key))
             if gemini_key:
-                providers.append(("gemini-2.5-flash", self.GEMINI_URL, gemini_key))
+                for m in self.GEMINI_MODELS:
+                    providers.append((m, self.GEMINI_URL, gemini_key))
         else:
             if gemini_key:
-                providers.append(("gemini-2.5-flash", self.GEMINI_URL, gemini_key))
-            if sarvam_key:
-                providers.append(("sarvam-m", self.SARVAM_URL, sarvam_key))
+                for m in self.GEMINI_MODELS:
+                    providers.append((m, self.GEMINI_URL, gemini_key))
+            if groq_key:
+                for m in self.GROQ_FAST_MODELS:
+                    providers.append((m, self.GROQ_URL, groq_key))
 
         if not providers:
-            logger.error("No LLM API keys configured (GEMINI_API_KEY / SARVAM_API_KEY).")
+            logger.error("No LLM API keys configured (GEMINI_API_KEY / GROQ_API_KEY).")
             return None
 
         for model, url, api_key in providers:

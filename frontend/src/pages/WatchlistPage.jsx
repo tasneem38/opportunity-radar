@@ -3,6 +3,7 @@ import Navbar from '../components/layout/Navbar';
 import Sidebar from '../components/layout/Sidebar';
 import PageContainer from '../components/layout/PageContainer';
 import Badge from '../components/common/Badge';
+import { getSentimentInfo } from '../utils/sentimentGuide';
 
 import { useWatchlist } from '../hooks/useWatchlist';
 import { Loader2, Eye, TrendingUp, TrendingDown } from 'lucide-react';
@@ -99,14 +100,21 @@ export default function WatchlistPage({ onNavigate }) {
                           )}
                         </td>
                         <td>
-                          <Badge 
-                            variant={
-                              item.sentiment?.toLowerCase().includes('bull') ? 'success' :
-                              item.sentiment?.toLowerCase().includes('bear') ? 'danger' : 'info'
-                            }
-                          >
-                            {item.sentiment}
-                          </Badge>
+                          {(() => {
+                            const info = getSentimentInfo(item.sentiment);
+                            return (
+                              <span title={info.note}>
+                                <Badge
+                                  variant={
+                                    info.key === 'bullish' ? 'success' :
+                                    info.key === 'bearish' ? 'danger' : 'info'
+                                  }
+                                >
+                                  {item.sentiment === 'No Signal' ? 'No Signal' : info.friendly}
+                                </Badge>
+                              </span>
+                            );
+                          })()}
                         </td>
                       </tr>
                     ))}
