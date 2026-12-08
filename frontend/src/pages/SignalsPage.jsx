@@ -39,7 +39,7 @@ export default function SignalsPage({ onNavigate, searchQuery }) {
                 Live Radar
               </h1>
               <p className="subtitle">
-                All high-conviction opportunities detected by the multi-agent swarm.
+                All high-conviction opportunities detected from filings, bulk deals, and earnings.
               </p>
             </header>
 
@@ -116,12 +116,12 @@ export default function SignalsPage({ onNavigate, searchQuery }) {
             >
               {filteredSignals.map((sig, idx) => {
                 const cardProps = {
-                  symbol: sig.stock_symbol || (sig.stocks && sig.stocks.symbol) || "STOCK",
-                  company: sig.company_name || (sig.stocks && sig.stocks.company_name) || "Company",
-                  score: sig.conviction_score || 7.5,
-                  category: sig.category || sig.signal_summary || "Opportunity",
-                  signal: sig.action_suggestion || sig.signal_text || "Analyzing market impact...",
-                  time: sig.created_at ? new Date(sig.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "Just now"
+                  symbol: sig.stock_symbol || (sig.stocks && sig.stocks.symbol) || '—',
+                  company: sig.company_name || (sig.stocks && sig.stocks.company_name) || '',
+                  score: Number(sig.conviction_score ?? 0),
+                  category: sig.category || 'Corporate Event',
+                  signal: sig.signal_summary || sig.action_suggestion || '',
+                  time: sig.created_at ? new Date(sig.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now',
                 };
 
                 return (
